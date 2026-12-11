@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AI新着</title>
+<meta name="theme-color" content="#B33A2B">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="AI新着">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<style>
+:root{--bg:#FFFFFF;--surface:#F7F8F9;--muted-bg:#EEF1F3;--ink:#1A1D21;--ink-muted:#5B6470;--border:#D9DEE3;--primary:#B33A2B;--primary-ink:#FFFFFF;--link:#1D4ED8;--success:#177245;--warning:#9A6200;--danger:#B3261E}
+@media(prefers-color-scheme:dark){:root{--bg:#14171A;--surface:#1D2126;--muted-bg:#1D2126;--ink:#F2F4F6;--ink-muted:#A7B0BA;--border:#333A42}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP","Yu Gothic",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:720px;margin:auto;padding:16px 16px 40px}
+header{display:flex;justify-content:space-between;align-items:flex-end;gap:16px}
+h1{font-size:24px;line-height:1.35;margin:0}.upd{font-size:13px;color:var(--ink-muted);text-align:right;line-height:1.6}
+.stale{display:none;margin-top:8px;padding:8px 16px;border:1px solid var(--warning);border-radius:10px;color:var(--warning);font-size:13px;font-weight:700}
+.stale.on{display:block}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:16px 0 8px;scrollbar-width:none}
+.chip{min-height:44px;padding:8px 16px;border:1px solid var(--border);border-radius:10px;background:var(--surface);color:var(--ink);font-size:13px;white-space:nowrap;cursor:pointer}
+.chip.on{background:var(--primary);color:var(--primary-ink);border-color:var(--primary);font-weight:700}
+.search{width:100%;min-height:44px;padding:8px 16px;border:1px solid var(--border);border-radius:10px;background:var(--bg);color:var(--ink);font-size:16px;margin:8px 0}
+.row{border-top:1px solid var(--border)}
+.head{width:100%;display:flex;gap:8px;align-items:baseline;text-align:left;background:none;border:0;color:var(--ink);padding:8px 0;min-height:44px;cursor:pointer;font:inherit}
+.v{font-size:13px;font-weight:700;color:var(--primary);white-space:nowrap}.v.hold{color:var(--warning)}.v.no{color:var(--ink-muted)}
+.cat{font-size:13px;color:var(--ink-muted);white-space:nowrap}.t{font-size:13px;font-weight:700;line-height:1.6}
+.detail{display:none;padding:0 0 16px}.row.open .detail{display:block}
+.sum{font-size:13px;line-height:1.6;margin:0 0 8px}.meta{font-size:13px;color:var(--ink-muted);line-height:1.6}
+a{color:var(--link)}
+.btns{display:flex;gap:8px;margin-top:8px}
+.btn{flex:1;min-height:44px;border:1px solid var(--border);border-radius:10px;background:var(--surface);color:var(--ink);font-size:13px;cursor:pointer}
+.btn:active{transform:scale(.98)}
+.btn.sel-yes{background:var(--primary);color:var(--primary-ink);border-color:var(--primary);font-weight:700}
+.btn.sel-hold{background:var(--muted-bg);border-color:var(--warning);color:var(--warning);font-weight:700}
+.btn.sel-no{background:var(--muted-bg);color:var(--ink-muted);font-weight:700}
+.empty{font-size:13px;color:var(--ink-muted);padding:24px 0}
+footer{font-size:13px;color:var(--ink-muted);line-height:1.6;margin-top:24px}
+</style>
+</head>
+<body>
+<main>
+<header><h1>AI新着</h1><div class="upd" id="upd">読み込み中</div></header>
+<div class="stale" id="stale">更新が止まっています。最終更新を確認してください。</div>
+<nav class="chips" id="chips"></nav>
+<input class="search" id="q" type="search" placeholder="題名で検索" aria-label="題名で検索">
+<section id="list"></section>
+<footer>判定ボタン（採用／保留／不採用）を押すと、この端末に記録され、受け口へ送られます。</footer>
+</main>
+<script>
+// 判定の受け口（Googleフォーム）。entry IDが未設定の間は端末内記録のみ。
+const RELAY={formAction:"https://docs.google.com/forms/d/e/1FAIpQLSftU0Tt1ruMMlfPTJB0_jWs6frZhTonuSmVxlKWr-3ARO-8NA/formResponse",entryItemId:"",entryTitle:"",entryDecision:""};
+const CATS=["重要","動画","画像・モデリング","PC・ツール","事務・生活","音楽・音声","案件","収益","全部"];
+let items=[],cat="重要";
+const saved=JSON.parse(localStorage.getItem("ai-news-decisions")||"{}");
+const chips=document.getElementById("chips");
+CATS.forEach(c=>{const b=document.createElement("button");b.className="chip"+(c===cat?" on":"");b.textContent=c;b.onclick=()=>{cat=c;document.querySelectorAll(".chip").forEach(x=>x.classList.toggle("on",x.textContent===c));render()};chips.appendChild(b)});
+document.getElementById("q").addEventListener("input",render);
+function esc(s){return String(s||"").replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m]))}
+function decide(it,d,btn){
+  saved[it.id]=d;localStorage.setItem("ai-news-decisions",JSON.stringify(saved));
+  btn.parentElement.querySelectorAll(".btn").forEach(x=>x.className="btn");
+  btn.classList.add(d==="採用"?"sel-yes":d==="保留"?"sel-hold":"sel-no");
+  if(RELAY.entryItemId&&RELAY.entryDecision){
+    const fd=new FormData();fd.append(RELAY.entryItemId,it.id);if(RELAY.entryTitle)fd.append(RELAY.entryTitle,it.title);fd.append(RELAY.entryDecision,d);
+    fetch(RELAY.formAction,{method:"POST",mode:"no-cors",body:fd}).catch(()=>{});
+  }
+}
+function render(){
+  const q=document.getElementById("q").value.trim();
+  const list=document.getElementById("list");list.innerHTML="";
+  const shown=items.filter(it=>{
+    if(q&&!it.title.includes(q))return false;
+    if(cat==="重要")return it.verdict!=="入れない";
+    if(cat==="全部")return true;
+    return it.category===cat;
+  });
+  if(!shown.length){list.innerHTML='<div class="empty">該当する項目がありません。</div>';return}
+  shown.forEach(it=>{
+    const row=document.createElement("article");row.className="row";
+    const vc=it.verdict==="保留"?"v hold":it.verdict==="入れない"?"v no":"v";
+    const sel=saved[it.id];
+    row.innerHTML=`<button class="head"><span class="${vc}">${esc(it.verdict)}★${it.stars}</span><span class="cat">${esc(it.category)}</span><span class="t">${esc(it.title)}</span></button>
+    <div class="detail"><p class="sum">${esc(it.summary)}</p>
+    <div class="meta">${esc(it.date)} ・ 出所 ${esc(it.source)}${it.url?` ・ <a href="${esc(it.url)}" target="_blank" rel="noopener">元リンク</a>`:""}</div>
+    <div class="btns">${["採用","保留","不採用"].map(d=>`<button class="btn${sel===d?(d==="採用"?" sel-yes":d==="保留"?" sel-hold":" sel-no"):""}" data-d="${d}">${d}</button>`).join("")}</div></div>`;
+    row.querySelector(".head").onclick=()=>row.classList.toggle("open");
+    row.querySelectorAll(".btn").forEach(b=>b.onclick=()=>decide(it,b.dataset.d,b));
+    list.appendChild(row);
+  });
+}
+fetch("data.json",{cache:"no-store"}).then(r=>r.json()).then(d=>{
+  items=d.items||[];
+  const u=new Date(d.updated_at);
+  document.getElementById("upd").textContent="最終更新 "+u.toLocaleString("ja-JP",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});
+  if(Date.now()-u.getTime()>26*3600*1000)document.getElementById("stale").classList.add("on");
+  render();
+}).catch(()=>{document.getElementById("upd").textContent="読み込み失敗"});
+</script>
+</body>
+</html>
